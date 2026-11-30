@@ -132,6 +132,7 @@
       "keys": [
         "drag_reorder",
         "left_click",
+        "ram_click_cmd",
         "middle_click",
         "custom_click_cmd",
         "menu_details",
@@ -720,6 +721,12 @@
     "type": "entry",
     "default": "gnome-system-monitor",
     "description": "Custom click command"
+  },
+  "ram_click_cmd": {
+    "type": "entry",
+    "default": "",
+    "description": "Clicking the RAM widget runs",
+    "tooltip": "Blank: a click on RAM does the same as a left click anywhere. Example: gnome-system-monitor, or ram-monitor to open RAM Monitor"
   },
   "menu_details": {
     "type": "switch",

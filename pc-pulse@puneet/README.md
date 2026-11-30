@@ -39,7 +39,7 @@ Click the strip for a menu with live details, on/off switches for every widget a
 - **Widgets**: add, remove, reorder and edit the list.
 - **Background**: glass colours and opacity, border, corner radius, padding, spacing, dividers, ring and graph sizes.
 - **Text and colours**: font, sizes, colours, text shadow, warning and critical colours and thresholds.
-- **Behaviour**: refresh rate, click actions, GPU smoothing, weather units and caption, how often device batteries are checked.
+- **Behaviour**: refresh rate, click actions (including a separate command for clicks on the RAM widget, for example a task manager), GPU smoothing, weather units and caption, how often device batteries are checked.
 
 **Drag to reorder:** hold the left button on a widget, drag it sideways and let go. A white line shows where it will land. Switch this off under Behaviour if you prefer.
 

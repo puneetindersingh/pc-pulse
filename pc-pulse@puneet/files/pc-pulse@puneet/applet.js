@@ -65,7 +65,7 @@ const SETTING_KEYS = [
     "caption_color", "value_size", "value_color", "value_min_width", "text_shadow",
     "show_units", "warn_at", "warn_color", "hot_at", "hot_color", "color_value_text",
     "refresh_ms", "smooth_samples", "custom_every", "left_click", "middle_click",
-    "custom_click_cmd", "menu_details", "menu_toggles", "claude_file",
+    "custom_click_cmd", "ram_click_cmd", "menu_details", "menu_toggles", "claude_file",
     "claude_stale_hours", "claude_show_reset", "stats_cmd",
     "weather_units", "weather_every", "weather_caption", "drag_reorder", "logi_enabled", "logi_every", "strip_height", "v_offset", "compact",
 ];
@@ -1165,7 +1165,27 @@ class PcPulse extends Applet.Applet {
         }
     }
 
-    on_applet_clicked() {
+    // The widget under the pointer when the click ended (by x only, so the strip's top and
+    // bottom margins still count), or null over gaps and separators.
+    _segAt(event) {
+        if (!event || !event.get_coords) return null;
+        let [x] = event.get_coords();
+        for (let s of this.segs) {
+            let [sx] = s.box.get_transformed_position();
+            let [w] = s.box.get_transformed_size();
+            if (x >= sx && x < sx + w) return s;
+        }
+        return null;
+    }
+
+    on_applet_clicked(event) {
+        let seg = this._segAt(event);
+        let ramCmd = (this.ram_click_cmd || "").trim();
+        if (seg && seg.w.type === "ram" && ramCmd) {
+            if (this.menu.isOpen) this.menu.close();
+            this._shell(ramCmd.replace(/(^|\s)~\//g, "$1" + HOME + "/"));
+            return;
+        }
         if (this.menu.isOpen && this.left_click !== "menu") this.menu.close();
         this._run(this.left_click);
     }
