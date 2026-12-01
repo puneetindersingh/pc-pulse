@@ -3,7 +3,7 @@
 import json, sys
 
 TYPES = {
-    "Claude weekly limit": "claude_week", "Claude 5 hour limit": "claude_5h",
+    "Claude weekly limit": "claude_week",
     "Uptime": "uptime", "CPU usage": "cpu", "CPU temperature": "cpu_temp",
     "Load average": "load", "RAM": "ram", "Swap": "swap", "GPU usage": "gpu",
     "GPU temperature": "gpu_temp", "GPU memory (VRAM)": "vram",
@@ -13,7 +13,8 @@ TYPES = {
     "Claude buddy (animated, needs the activity hook)": "claude_buddy",
 }
 STYLES = {"Default for type": "auto", "Ring": "ring", "Bar": "bar",
-          "Graph (history)": "graph", "Weather icon": "weather", "Clock face": "clock", "Text only": "text"}
+          "Graph (history)": "graph", "Weather icon": "weather", "Clock face": "clock", "Text only": "text",
+          "Claude buddy (animated)": "buddy"}
 
 def w(on, t, style="auto", label="", color="", arg=""):
     return {"enabled": on, "type": t, "label": label, "style": style, "color": color, "arg": arg}
@@ -26,7 +27,6 @@ DEFAULT_WIDGETS = [
     w(True, "gpu", "ring", "", "#4CD6A0"),
     w(False, "weather", "auto", "", "#FFD54F", ""),
     w(False, "device_bat", "ring", "", "#81C784", ""),
-    w(False, "claude_5h", "ring", "", "#D97757"),
     w(False, "claude_buddy", "auto", "", "#D97757"),
     w(False, "cpu_temp", "bar", "", "#FF8A65"),
     w(False, "gpu_temp", "bar", "", "#4CD6A0"),
@@ -168,7 +168,7 @@ s = {
     "menu_details": sw("Menu shows live details", True),
     "menu_toggles": sw("Menu shows on/off switches for widgets", True),
     "claude_file": entry("Limits file (blank = auto)", "",
-                         "JSON with rate_limits.seven_day / five_hour, written by the bundled claude-statusline.py (see README). Auto reads ~/.cache/pc-pulse/claude-limits.json"),
+                         "JSON with rate_limits.seven_day, written by the bundled claude-statusline.py (see README). Auto reads ~/.cache/pc-pulse/claude-limits.json"),
     "claude_stale_hours": spin("Dim the figure when older than", 6, 1, 168, 1, "h"),
     "claude_show_reset": sw("Show time to reset in the caption", True),
     "drag_reorder": sw("Drag widgets in the panel to reorder them", True, "Hold left click on a widget, drag it sideways, let go"),

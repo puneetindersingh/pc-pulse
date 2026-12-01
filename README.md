@@ -27,7 +27,6 @@ Turn on as many as you like, in any order, as many times as you like.
 | Widget | What it shows | Option column |
 |---|---|---|
 | Claude weekly limit | Weekly usage limit %, days to reset | |
-| Claude 5 hour limit | Session limit % (when your plan has one) | |
 | Weather | Condition icon, temperature, today's low/high | `latitude,longitude` |
 | Uptime | Time since boot, with a live clock face | |
 | CPU usage | % with a history graph | |

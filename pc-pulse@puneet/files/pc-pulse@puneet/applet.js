@@ -36,7 +36,6 @@ const CLAUDE_AUTO_FILES = [
 // Default caption, drawing style and colour for each widget type.
 const TYPES = {
     claude_week: { cap: "CLAUDE WK", style: "ring", color: "#D97757", name: "Claude weekly limit" },
-    claude_5h:   { cap: "CLAUDE 5H", style: "ring", color: "#D97757", name: "Claude 5 hour limit" },
     weather:     { cap: "WEATHER", style: "weather", color: "#FFD54F", name: "Weather" },
     uptime:      { cap: "UPTIME", style: "clock", color: "#D9D9D9", name: "Uptime" },
     cpu:         { cap: "CPU", style: "graph", color: "#5AA9FF", name: "CPU usage" },
@@ -76,7 +75,7 @@ const BATTERY_LEVELS = { Full: 100, High: 80, Normal: 55, Low: 20, Critical: 5 }
 const UP_LEVELS = { 3: [20, "Low"], 4: [5, "Crit"], 6: [55, "OK"], 7: [80, "High"], 8: [100, "Full"] };
 // Compact captions (Compact switch on)
 const SHORT = {
-    claude_week: "CL", claude_5h: "CL 5H", weather: "WX", uptime: "UPT", cpu: "CPU", cpu_temp: "CPU°",
+    claude_week: "CL", weather: "WX", uptime: "UPT", cpu: "CPU", cpu_temp: "CPU°",
     load: "LOAD", ram: "RAM", swap: "SWAP", gpu: "GPU", gpu_temp: "GPU°", vram: "VRAM", disk: "DISK",
     disk_io: "I/O", net_down: "DN", net_up: "UP", battery: "BAT", clock: "", custom: "CMD", claude_buddy: "",
 };
@@ -513,7 +512,7 @@ class PcPulse extends Applet.Applet {
             });
             box.add_actor(seg.area);
         }
-        if (seg.style === "buddy") {
+        if (w.type === "claude_buddy") {
             this._pill.add_actor(box);
             return seg;
         }
@@ -759,6 +758,20 @@ class PcPulse extends Applet.Applet {
         }
     }
 
+    _buddyInfo() {
+        if (this._cache.buddy) return this._cache.buddy;
+        let a = this._claudeActivity();
+        let st = a.busy ? "busy" : a.waiting ? "waiting" : a.idle ? "idle" : "sleep";
+        let n = a.busy + a.waiting + a.idle;
+        let detail = {
+            busy: "Claude is working" + (a.busy > 1 ? " in " + a.busy + " sessions" : ""),
+            waiting: "Claude is waiting for you" + (a.waiting > 1 ? " in " + a.waiting + " sessions" : ""),
+            idle: "Claude is idle (" + n + " session" + (n > 1 ? "s" : "") + " open)",
+            sleep: "No Claude Code session is running",
+        }[st];
+        return (this._cache.buddy = { state: st, detail: detail });
+    }
+
     _claudeActivity() {
         let t = readText(CLAUDE_ACTIVITY);
         let res = { busy: 0, waiting: 0, idle: 0 };
@@ -861,6 +874,11 @@ class PcPulse extends Applet.Applet {
 
             for (let seg of this.segs) {
                 let d = this._read(seg.w) || { text: "n/a", pct: null, frac: null };
+                if (seg.style === "buddy" && seg.w.type !== "claude_buddy") {
+                    let b = this._buddyInfo();
+                    d.buddy = b.state;
+                    d.detail = (d.detail ? d.detail + ". " : "") + b.detail;
+                }
                 seg.data = d;
                 if (seg.style === "graph" && d.graph !== undefined && d.graph !== null) {
                     let hh = this.hist[seg.key] || (this.hist[seg.key] = []);
@@ -1298,21 +1316,12 @@ class PcPulse extends Applet.Applet {
                     (c.err ? " (last update failed)" : "") };
         }
         case "claude_buddy": {
-            let a = this._claudeActivity();
-            let st = a.busy ? "busy" : a.waiting ? "waiting" : a.idle ? "idle" : "sleep";
-            let n = a.busy + a.waiting + a.idle;
-            let detail = {
-                busy: "Claude is working" + (a.busy > 1 ? " in " + a.busy + " sessions" : ""),
-                waiting: "Claude is waiting for you" + (a.waiting > 1 ? " in " + a.waiting + " sessions" : ""),
-                idle: "Claude is idle (" + n + " session" + (n > 1 ? "s" : "") + " open)",
-                sleep: "No Claude Code session is running",
-            }[st];
-            return { pct: null, frac: null, text: "", buddy: st, detail: detail };
+            let b = this._buddyInfo();
+            return { pct: null, frac: null, text: "", buddy: b.state, detail: b.detail };
         }
-        case "claude_week":
-        case "claude_5h": {
+        case "claude_week": {
             let c = this._claude();
-            let win = c && c.rl ? c.rl[w.type === "claude_week" ? "seven_day" : "five_hour"] : null;
+            let win = c && c.rl ? c.rl.seven_day : null;
             if (!win || win.used_percentage === undefined)
                 return { pct: null, frac: null, text: "--", detail: "No Claude limit data yet. It appears after a Claude Code reply, written by the status line script." };
             let nowS = Date.now() / 1000;
@@ -1323,9 +1332,8 @@ class PcPulse extends Applet.Applet {
             let left = win.resets_at && !rolled ? fmtDuration(win.resets_at - nowS) : null;
             let capTxt = null;
             if (this.claude_show_reset && left && !(w.label && w.label.trim()))
-                capTxt = this.compact ? (w.type === "claude_week" ? "CL " : "5H ") + left.split(" ")[0]
-                    : (w.type === "claude_week" ? "CLAUDE · " : "5H · ") + left.split(" ")[0];
-            let d = this._pctData(p, pc(p), (w.type === "claude_week" ? "Claude weekly limit " : "Claude 5 hour limit ") + p + "% used" +
+                capTxt = (this.compact ? "CL " : "CLAUDE · ") + left.split(" ")[0];
+            let d = this._pctData(p, pc(p), "Claude weekly limit " + p + "% used" +
                 (left ? ", resets in " + left : rolled ? ", window has reset" : "") +
                 (age !== null ? " (reading " + fmtDuration(age) + " old" + (stale ? ", stale" : "") + ")" : ""));
             d.stale = stale;

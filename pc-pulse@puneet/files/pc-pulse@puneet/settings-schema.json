@@ -184,7 +184,6 @@
         "type": "string",
         "options": {
           "Claude weekly limit": "claude_week",
-          "Claude 5 hour limit": "claude_5h",
           "Uptime": "uptime",
           "CPU usage": "cpu",
           "CPU temperature": "cpu_temp",
@@ -218,7 +217,8 @@
           "Graph (history)": "graph",
           "Weather icon": "weather",
           "Clock face": "clock",
-          "Text only": "text"
+          "Text only": "text",
+          "Claude buddy (animated)": "buddy"
         },
         "default": "auto"
       },
@@ -296,14 +296,6 @@
         "label": "",
         "style": "ring",
         "color": "#81C784",
-        "arg": ""
-      },
-      {
-        "enabled": false,
-        "type": "claude_5h",
-        "label": "",
-        "style": "ring",
-        "color": "#D97757",
         "arg": ""
       },
       {
@@ -751,7 +743,7 @@
     "type": "entry",
     "default": "",
     "description": "Limits file (blank = auto)",
-    "tooltip": "JSON with rate_limits.seven_day / five_hour, written by the bundled claude-statusline.py (see README). Auto reads ~/.cache/pc-pulse/claude-limits.json"
+    "tooltip": "JSON with rate_limits.seven_day, written by the bundled claude-statusline.py (see README). Auto reads ~/.cache/pc-pulse/claude-limits.json"
   },
   "claude_stale_hours": {
     "type": "spinbutton",
