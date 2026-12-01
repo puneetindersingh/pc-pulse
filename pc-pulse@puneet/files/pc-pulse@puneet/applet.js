@@ -1106,8 +1106,7 @@ class PcPulse extends Applet.Applet {
         for (let seg of this.segs) {
             if (seg.style !== "buddy" || !seg.area) continue;
             let rows = buddyScene(seg.data ? seg.data.buddy : "sleep", this._buddyWx || null, ms);
-            let sky = buddySky(this._buddyWx || null, ms);
-            let key = rows.join("") + (sky ? sky.top : "");
+            let key = rows.join("");
             if (key !== seg.sceneKey) { seg.sceneKey = key; seg.scene = rows; seg.area.queue_repaint(); }
         }
     }
@@ -1120,7 +1119,9 @@ class PcPulse extends Applet.Applet {
         }
         let s = Math.max(1, Math.floor(Math.min(w / BUDDY_W, h / BUDDY_H)));
         let ox = Math.floor((w - BUDDY_W * s) / 2), oy = Math.floor((h - BUDDY_H * s) / 2);
-        let sky = buddySky(this._buddyWx || null, Date.now());
+        // No sky box: the weather sits straight on the dark panel (Puneet 2026-12-01). buddySky() stays
+        // available in the shared scene code for a lighter panel.
+        let sky = null;
         if (sky) {
             // a little window of sky with a strip of ground, rounded like the pill
             let bw = BUDDY_W * s, bh = BUDDY_H * s, top = parseColor(sky.top), bot = parseColor(sky.bottom), gr = parseColor(sky.ground);
