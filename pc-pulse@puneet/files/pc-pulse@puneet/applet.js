@@ -54,7 +54,6 @@ const TYPES = {
     device_bat:  { cap: "", style: "ring", color: "#81C784", name: "Bluetooth / wireless device battery" },
     clock:       { cap: "", style: "text", color: "#FFFFFF", name: "Clock / date" },
     custom:      { cap: "CUSTOM", style: "text", color: "#FFFFFF", name: "Custom command" },
-    claude_buddy: { cap: "", style: "buddy", color: "#D97757", name: "Claude buddy (animated)" },
 };
 
 const SETTING_KEYS = [
@@ -77,7 +76,7 @@ const UP_LEVELS = { 3: [20, "Low"], 4: [5, "Crit"], 6: [55, "OK"], 7: [80, "High
 const SHORT = {
     claude_week: "CL", weather: "WX", uptime: "UPT", cpu: "CPU", cpu_temp: "CPU°",
     load: "LOAD", ram: "RAM", swap: "SWAP", gpu: "GPU", gpu_temp: "GPU°", vram: "VRAM", disk: "DISK",
-    disk_io: "I/O", net_down: "DN", net_up: "UP", battery: "BAT", clock: "", custom: "CMD", claude_buddy: "",
+    disk_io: "I/O", net_down: "DN", net_up: "UP", battery: "BAT", clock: "", custom: "CMD",
 };
 const UP_SHORT = { 5: "MS", 6: "KB", 8: "PH", 10: "TAB", 11: "PC", 12: "PAD", 13: "PEN", 14: "TP",
     17: "HS", 18: "SPK", 19: "HP", 22: "RC", 23: "PRN", 26: "WR" };
@@ -894,10 +893,6 @@ class PcPulse extends Applet.Applet {
             });
             box.add_actor(seg.area);
         }
-        if (w.type === "claude_buddy") {
-            this._pill.add_actor(box);
-            return seg;
-        }
 
         let text = new St.BoxLayout({ vertical: true, y_align: CENTER });
         let cap = this._capOf(w) || (w.type === "device_bat" ? (this.compact ? "DEV" : "DEVICE") : "");
@@ -1300,7 +1295,7 @@ class PcPulse extends Applet.Applet {
 
             for (let seg of this.segs) {
                 let d = this._read(seg.w) || { text: "n/a", pct: null, frac: null };
-                if (seg.style === "buddy" && seg.w.type !== "claude_buddy") {
+                if (seg.style === "buddy") {
                     let b = this._buddyInfo();
                     d.buddy = b.state;
                     d.detail = (d.detail ? d.detail + ". " : "") + b.detail;
@@ -1740,10 +1735,6 @@ class PcPulse extends Applet.Applet {
                     (hi !== null ? ", today " + lo + " to " + hi : "") + (rain !== null ? ", rain " + rain + "%" : "") +
                     ", humidity " + cur.relative_humidity_2m + "%, wind " + Math.round(cur.wind_speed_10m) + " " + ((c.data.current_units || {}).wind_speed_10m || "") +
                     (c.err ? " (last update failed)" : "") };
-        }
-        case "claude_buddy": {
-            let b = this._buddyInfo();
-            return { pct: null, frac: null, text: "", buddy: b.state, detail: b.detail };
         }
         case "claude_week": {
             let c = this._claude();

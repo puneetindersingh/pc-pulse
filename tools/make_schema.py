@@ -10,7 +10,6 @@ TYPES = {
     "Disk space": "disk", "Disk read+write": "disk_io",
     "Network download": "net_down", "Network upload": "net_up",
     "Battery (laptop)": "battery", "Bluetooth / wireless device battery": "device_bat", "Weather": "weather", "Clock / date": "clock", "Custom command": "custom",
-    "Claude buddy (animated, needs the activity hook)": "claude_buddy",
 }
 STYLES = {"Default for type": "auto", "Ring": "ring", "Bar": "bar",
           "Graph (history)": "graph", "Weather icon": "weather", "Clock face": "clock", "Text only": "text",
@@ -27,7 +26,6 @@ DEFAULT_WIDGETS = [
     w(True, "gpu", "ring", "", "#4CD6A0"),
     w(False, "weather", "auto", "", "#FFD54F", ""),
     w(False, "device_bat", "ring", "", "#81C784", ""),
-    w(False, "claude_buddy", "auto", "", "#D97757"),
     w(False, "cpu_temp", "bar", "", "#FF8A65"),
     w(False, "gpu_temp", "bar", "", "#4CD6A0"),
     w(False, "vram", "ring", "", "#26C6DA"),
