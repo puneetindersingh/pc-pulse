@@ -62,6 +62,19 @@ If you already have a status line, keep it and chain it:
 
 The figure updates while a Claude Code session is open. When the reading is older than 6 hours (adjustable) the widget dims, and after the reset time passes it shows 0%.
 
+## Claude buddy
+
+An optional pixel critter in Claude's clay colour. It hammers away while a Claude Code session is working, holds up a "!" when one is waiting for your answer or a permission, blinks when idle and sleeps when no session is running. Turn it on in the Widgets list (type "Claude buddy").
+
+It learns what Claude Code is doing from a small hook script, `claude-activity.py`. Add it to `~/.claude/settings.json` under `"hooks"` for each of these events: `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification`, `Stop`, `SessionStart` and `SessionEnd` (use `"matcher": "*"` for the two tool events):
+
+```json
+{ "type": "command", "async": true, "timeout": 5,
+  "command": "python3 -I -S ~/.local/share/cinnamon/applets/pc-pulse@puneet/claude-activity.py" }
+```
+
+The script writes `~/.cache/pc-pulse/claude-activity.json`, takes about 15 ms, prints nothing and never blocks Claude Code. If you interrupt Claude and walk away, the buddy keeps hammering for up to 20 minutes before it settles.
+
 ## Logitech mice and keyboards
 
 For some Logitech devices on a Unifying or Bolt receiver, the Linux driver only reports a coarse level such as "Full". PC Pulse asks the device for its exact percentage over HID++ using the bundled `logi_battery.py`. This needs read and write access to the receiver's `/dev/hidraw` node. Most desktops grant that to the logged-in user automatically. If yours does not, this udev rule does it:

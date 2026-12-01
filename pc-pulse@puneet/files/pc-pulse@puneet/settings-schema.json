@@ -202,7 +202,8 @@
           "Bluetooth / wireless device battery": "device_bat",
           "Weather": "weather",
           "Clock / date": "clock",
-          "Custom command": "custom"
+          "Custom command": "custom",
+          "Claude buddy (animated, needs the activity hook)": "claude_buddy"
         },
         "default": "cpu"
       },
@@ -302,6 +303,14 @@
         "type": "claude_5h",
         "label": "",
         "style": "ring",
+        "color": "#D97757",
+        "arg": ""
+      },
+      {
+        "enabled": false,
+        "type": "claude_buddy",
+        "label": "",
+        "style": "auto",
         "color": "#D97757",
         "arg": ""
       },
