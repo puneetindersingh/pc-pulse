@@ -51,10 +51,6 @@ def critter(g, top, eyes="open", legs=2, lift=None):
                     continue
                 if ch == "E" and eyes == "shut" and r == 0:
                     ch = "B"
-                if ch == "B" and qy == 0 and r == 0:
-                    ch = "K"            # lit top edge
-                elif ch == "B" and (qy == 4 or (qy == 3 and r == 1)):
-                    ch = "N"            # shaded underside and legs
                 if qy == 4 and r == 1 and ((lift == "left" and dx < 9) or (lift == "right" and dx >= 9)):
                     continue
                 put(g, dx, y, ch)

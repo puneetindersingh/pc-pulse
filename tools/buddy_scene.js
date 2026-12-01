@@ -97,16 +97,6 @@ function buddyScene(state, wx, ms) {
     var top = -1;
     for (y = 0; y < H; y++) if ("BKNE".indexOf(g[y][5]) >= 0) { top = y; break; }
 
-    // sunglasses on a clear day
-    if (top >= 0 && clearish && day) {
-        // pixel shades: a bar across the eye line, a lens under each eye, a glint on each lens
-        var ey = top + 2;
-        for (x = 4; x <= 13; x++) fg(x, ey, "G");
-        for (x = 4; x <= 6; x++) fg(x, ey + 1, "G");
-        for (x = 11; x <= 13; x++) fg(x, ey + 1, "G");
-        fg(5, ey + 1, "g"); fg(12, ey + 1, "g");
-    }
-
     // shivering in the cold, in bursts while idle
     if (temp !== null && temp <= 8 && state === "idle" && ms % 3000 < 800 && Math.floor(ms / 90) % 2) {
         for (y = 0; y < H; y++) {
