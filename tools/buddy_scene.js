@@ -1,12 +1,14 @@
-// Claude buddy scene: picks the frame for the state and the time, then lays the
-// weather on top. Shared by the PC Pulse applet (GJS) and the seo-tool header
-// pill (browser): tools/buddy_frames.py pastes this file, after the frames,
-// between the BUDDY FRAMES markers of both. Plain ES5, no host APIs.
+// Claude buddy scene: picks the frame for the state and the time, and from 1 Dec to
+// 6 Jan puts a Santa hat on the critter and a little tree beside it. Shared by the
+// PC Pulse applet (GJS) and the seo-tool header pill (browser): tools/buddy_frames.py
+// pastes this file, after the frames, between the BUDDY FRAMES markers of both.
+// Plain ES5, no host APIs. No weather (Puneet 2026-12-07: "remove the weather thing
+// completely").
 //
-// buddyScene(state, wx, ms) -> array of BUDDY_H strings, BUDDY_W characters each.
-// buddySky(wx, ms) -> null or { top, bottom, ground } colours to paint behind it.
+// buddyScene(state, ms) -> array of BUDDY_H strings, all the same length: BUDDY_W
+//   characters, or BUDDY_W + BUDDY_XMAS_W in the Christmas season. Hosts size their
+//   drawing from rows[0].length, so the tree comes and goes by itself.
 //   state: "busy" | "waiting" | "idle" | "sleep"
-//   wx:    null or { kind: clear|partly|cloud|fog|rain|snow|storm, day: bool, temp: degrees C }
 //   ms:    a clock in milliseconds (Date.now())
 // Paint each character with BUDDY_PAL ("B" is the body colour, "." is empty).
 
@@ -14,38 +16,14 @@ var BUDDY_PAL = {
     B: "#D97757", K: "#E9987B", N: "#B65E41", E: "#261812", H: "#B07A45", M: "#D6DDE6", m: "#8D96A3", P: "#785434",
     S: "#FFE066", s: "rgba(255,224,102,0.55)", Z: "rgba(232,238,248,0.9)", "!": "#FFD54F",
     G: "#1B1F2A", g: "#9FB4E0",                                   // sunglasses, glint
-    U: "#FFC83D", u: "rgba(255,200,61,0.65)",                     // sun, rays
-    O: "#ECE6C6",                                                 // moon
-    C: "rgba(238,242,248,0.95)", c: "rgba(176,186,202,0.95)",     // cloud, cloud underside
-    R: "rgba(110,180,255,0.9)", W: "rgba(246,249,255,0.95)",      // rain, snow
-    L: "#FFF27A", F: "rgba(214,220,228,0.55)",                    // lightning, fog
-    T: "rgba(255,255,225,0.95)", t: "rgba(255,255,225,0.4)",      // star bright, dim
-    D: "rgba(140,205,255,0.95)",                                  // sweat drop
+    R: "rgba(110,180,255,0.9)",                                   // water drops
     X: "#2A2F3A", Y: "#12324A", Q: "#7CE08A", q: "#E9987B", k: "#B8C0CC",   // laptop
     V: "#3FAE7C", v: "#2B7D58", o: "#C0683F", l: "#6CC24A", f: "#FF8FB1",   // watering can, pot, plant, flower
+    x: "#E0313B", w: "#F4F6FA",                                   // Santa hat, its fur and pompom
+    e: "#2E9E57", a: "#1E6E3D", J: "#7A4B2A",                     // tree, unlit light, trunk
+    I: "#FFE066", i: "rgba(255,224,102,0.35)",                    // star, star twinkling
+    r: "#FF4D4D", y: "#FFC83D", b: "#5AB8FF", p: "#FF7AD9",       // tree lights
 };
-
-// Sky behind the scene: [top, bottom] gradient by weather and time of day, and the ground strip.
-var BUDDY_SKIES = {
-    day: ["#3F8FDB", "#93C9F2"], partly: ["#4F93CF", "#9CC4E6"], cloud: ["#66778E", "#97A4B6"],
-    rain: ["#405064", "#64738A"], storm: ["#232A36", "#414B5C"], snow: ["#6F86A2", "#A6B6CA"],
-    fog: ["#6C7680", "#98A1AA"], night: ["#0A1330", "#22355E"],
-    cloud_n: ["#18202E", "#303B4D"], rain_n: ["#121925", "#283241"], storm_n: ["#0E121A", "#252C38"],
-    snow_n: ["#243046", "#435067"], fog_n: ["#262B33", "#454B55"],
-};
-
-// null when there is no weather: the scene is then drawn without a sky.
-function buddySky(wx, ms) {
-    if (!wx || !wx.kind) return null;
-    var night = wx.day === false, k = wx.kind;
-    var key = (k === "clear" || k === "partly") ? (night ? "night" : k === "clear" ? "day" : "partly")
-        : (night ? k + "_n" : k);
-    var s = BUDDY_SKIES[key] || BUDDY_SKIES.cloud;
-    var ground = k === "snow" ? "#E6ECF4" : night ? "#1E2E1A" : (k === "rain" || k === "storm") ? "#3D5A2C" : "#5C8C38";
-    var f = ms % 4500;
-    if (k === "storm" && (f < 110 || (f > 190 && f < 280))) return { top: "#B9C2D3", bottom: "#E4E9F1", ground: ground };
-    return { top: s[0], bottom: s[1], ground: ground };
-}
 
 var BUDDY_WORK = [["work0", 380], ["work1", 150], ["work2", 280], ["work3", 220]];
 var BUDDY_JOB_MS = 20000;   // while working, switch job (hammer, laptop, watering) every 20 s
@@ -72,96 +50,74 @@ function buddyFrameName(state, ms) {
     return "idle";
 }
 
-var BUDDY_CLOUD = ["..CCC..", ".CCCCCC", "ccccccc"];
-var BUDDY_SUN = [".UU.", "UUUU", "UUUU", ".UU."];
-var BUDDY_MOON = [".OO", "O..", ".OO"];
-var BUDDY_BOLT = [[23, 0], [23, 1], [22, 2], [22, 3], [23, 4], [24, 4], [23, 5], [23, 6]];
-var BUDDY_STARS = [[1, 0], [16, 0], [20, 1], [22, 4], [26, 4], [18, 3], [21, 0]];
+// ---- Christmas: 1 Dec to 6 Jan ----------------------------------------------
+// Puneet 2026-12-07 chose the Santa hat over the "never decorate the critter" rule.
+// Kept to a few bold shapes: the pill is about 72 x 22 px.
 
-function buddyScene(state, wx, ms) {
+var BUDDY_XMAS_TREE = [
+    "....I...",
+    "....e...",
+    "...eee..",
+    "..eeeee.",
+    "...eee..",
+    "..eeeee.",
+    ".eeeeeee",
+    "..eeeee.",
+    ".eeeeeee",
+    "....J...",
+    "....J...",
+];
+var BUDDY_XMAS_W = BUDDY_XMAS_TREE[0].length;
+var BUDDY_XMAS_LIGHTS = [[4, 2], [5, 4], [3, 5], [6, 6], [4, 7], [2, 8]];
+var BUDDY_XMAS_GLOW = ["r", "y", "b", "p"];
+
+function buddyIsXmas(ms) {
+    var d = new Date(ms);
+    return d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
+}
+
+// g: the frame as an array of character arrays, BUDDY_W wide. Adds the hat in place
+// and returns the rows widened with the tree.
+function buddyXmas(g, ms) {
     var W = BUDDY_W, H = BUDDY_H, x, y, i;
-    var src = BUDDY[buddyFrameName(state, ms)] || BUDDY.idle;
-    var g = [];
-    for (y = 0; y < H; y++) g.push(src[y].split(""));
-    function bg(px, py, ch) { if (px >= 0 && px < W && py >= 0 && py < H && g[py][px] === ".") g[py][px] = ch; }
-    function fg(px, py, ch) { if (px >= 0 && px < W && py >= 0 && py < H) g[py][px] = ch; }
-    function shape(rows, ox, oy) {
-        for (var r = 0; r < rows.length; r++)
-            for (var k = 0; k < rows[r].length; k++) if (rows[r].charAt(k) !== ".") bg(ox + k, oy + r, rows[r].charAt(k));
-    }
-    var kind = wx ? wx.kind : null, day = !wx || wx.day !== false;
-    var temp = wx && typeof wx.temp === "number" ? wx.temp : null;
-    var clearish = kind === "clear" || kind === "partly";
+    function on(px, py, ch) { if (px >= 0 && px < W && py >= 0 && py < H && g[py][px] !== "E") g[py][px] = ch; }
 
-    // the critter's top row, found from its body column (it hops and squashes)
-    var top = -1;
-    for (y = 0; y < H; y++) if ("BKNE".indexOf(g[y][5]) >= 0) { top = y; break; }
-
-    // shivering in the cold, in bursts while idle
-    if (temp !== null && temp <= 8 && state === "idle" && ms % 3000 < 800 && Math.floor(ms / 90) % 2) {
-        for (y = 0; y < H; y++) {
-            var row = g[y], out = row.slice();
-            for (x = 0; x <= 17; x++) if ("BKNEGg".indexOf(row[x]) >= 0) out[x] = ".";
-            for (x = 17; x >= 0; x--) if ("BKNEGg".indexOf(row[x]) >= 0 && x + 1 < W) out[x + 1] = row[x];
-            g[y] = out;
+    // Santa hat on the head's top rows, found each frame because the critter hops and squashes.
+    var top = -1, eyes = H;
+    for (y = 0; y < H && top < 0; y++) if (g[y].indexOf("B") >= 0) top = y;
+    for (y = Math.max(top, 0); y < H && eyes === H; y++) if (g[y].indexOf("E") >= 0) eyes = y;
+    if (top >= 0) {
+        var x0 = g[top].indexOf("B"), x1 = g[top].lastIndexOf("B");
+        var brim = Math.max(top, Math.min(eyes - 1, top + 1));
+        for (y = top; y < brim; y++) for (x = x0; x <= x1; x++) on(x, y, "x");
+        for (x = x0 - 1; x <= x1 + 1; x++) on(x, brim, "w");
+        if (top > 0) {
+            for (x = x0 + 4; x <= x0 + 9; x++) on(x, top - 1, "x");
+            on(x0 + 10, top - 1, "w");
+        } else {
+            on(x1 + 1, top, "w");   // no room above on a hop: the tip flops to the side
         }
     }
 
-    // sky
-    if (clearish && day) {
-        shape(BUDDY_SUN, 23, 0);
-        var rays = Math.floor(ms / 600) % 2
-            ? [[22, 0], [27, 0], [22, 3], [27, 3], [21, 4], [24, 5]]
-            : [[21, 1], [21, 2], [27, 1], [27, 2], [24, 4], [25, 4]];
-        for (i = 0; i < rays.length; i++) bg(rays[i][0], rays[i][1], "u");
-    }
-    if (clearish && !day) {
-        shape(BUDDY_MOON, 24, 0);
-        for (i = 0; i < BUDDY_STARS.length; i++) {
-            var tw = Math.floor(ms / 350 + i * 3) % 7;
-            if (tw < 4) bg(BUDDY_STARS[i][0], BUDDY_STARS[i][1], tw < 2 ? "T" : "t");
+    var n = BUDDY_XMAS_GLOW.length, rows = [];
+    for (y = 0; y < H; y++) {
+        var t = BUDDY_XMAS_TREE[y].split("");
+        for (i = 0; i < BUDDY_XMAS_LIGHTS.length; i++) {
+            if (BUDDY_XMAS_LIGHTS[i][1] !== y) continue;
+            // each light changes colour every 1.6 s and now and then goes dark for a moment
+            var dark = (Math.floor(ms / 400) + i * 7) % 13 === 0;
+            t[BUDDY_XMAS_LIGHTS[i][0]] = dark ? "a" : BUDDY_XMAS_GLOW[(i + Math.floor(ms / 1600)) % n];
         }
+        if (y === 0 && ms % 3000 < 300) t[4] = "i";   // the star twinkles
+        rows.push(g[y].join("") + t.join(""));
     }
-    if (kind === "partly" || kind === "cloud" || kind === "rain" || kind === "storm") {
-        var span = W + 8;
-        shape(BUDDY_CLOUD, Math.floor(ms / 650) % span - 6, 0);
-        if (kind !== "partly") shape(BUDDY_CLOUD, Math.floor(ms / 900 + 17) % span - 6, 1);
-    }
-    if (kind === "fog") {
-        var rowsF = [2, 5, 8];
-        for (i = 0; i < rowsF.length; i++)
-            for (x = 0; x < W; x++) if ((x + Math.floor(ms / 420) * (i % 2 ? -1 : 1) + i * 2 + 600) % 6 < 3) bg(x, rowsF[i], "F");
-    }
-
-    // falling weather
-    if (kind === "rain" || kind === "storm") {
-        var cols = kind === "storm" ? [0, 2, 5, 8, 11, 14, 16, 19, 22, 25, 27] : [1, 5, 9, 13, 17, 21, 24, 27];
-        var speed = kind === "storm" ? 55 : 80;
-        for (i = 0; i < cols.length; i++) {
-            var dy = Math.floor(ms / speed + i * 7) % (H + 3) - 2;
-            bg(cols[i], dy, "R"); bg(cols[i], dy + 1, "R");
-        }
-    }
-    if (kind === "snow") {
-        for (i = 0; i < 14; i++) {
-            var sx = (i * 2 + 1 + Math.round(Math.sin(ms / 700 + i))) % W;
-            var sy = Math.floor(ms / 260 + i * 5) % (H + 1) - 1;
-            bg(sx, sy, "W");
-        }
-    }
-    if (kind === "storm") {
-        var f = ms % 4500;
-        if (f < 110 || (f > 190 && f < 280))
-            for (i = 0; i < BUDDY_BOLT.length; i++) fg(BUDDY_BOLT[i][0], BUDDY_BOLT[i][1], "L");
-    }
-
-    // sweat when it is hot
-    if (temp !== null && temp >= 28 && top >= 0) {
-        var d = ms % 2400;
-        if (d < 900) bg(15, top + 1 + Math.floor(d / 300), "D");
-    }
-
-    var rows = [];
-    for (y = 0; y < H; y++) rows.push(g[y].join(""));
     return rows;
+}
+
+function buddyScene(state, ms) {
+    var src = BUDDY[buddyFrameName(state, ms)] || BUDDY.idle;
+    if (!buddyIsXmas(ms)) return src.slice();
+    var g = [];
+    for (var y = 0; y < BUDDY_H; y++) g.push(src[y].split(""));
+    return buddyXmas(g, ms);
 }
