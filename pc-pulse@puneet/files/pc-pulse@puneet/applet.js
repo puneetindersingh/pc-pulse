@@ -2,7 +2,7 @@
 // uptime, CPU, RAM, GPU, temperatures, disk, network, battery, clock, custom
 // commands). Everything is configurable from the settings dialog (right click >
 // Configure, or the menu). Data comes from /proc, /sys and small JSON files;
-// only weather (curl), custom commands and nvidia-smi are spawned, asynchronously.
+// only weather (curl or wget), custom commands and nvidia-smi are spawned, asynchronously.
 
 const Applet = imports.ui.applet;
 const PopupMenu = imports.ui.popupMenu;
@@ -50,8 +50,15 @@ const TYPES = {
     disk_io:     { cap: "DISK I/O", style: "graph", color: "#F06292", name: "Disk read+write" },
     net_down:    { cap: "DOWN", style: "graph", color: "#4FC3F7", name: "Network download" },
     net_up:      { cap: "UP", style: "graph", color: "#AED581", name: "Network upload" },
-    battery:     { cap: "BATTERY", style: "ring", color: "#81C784", name: "Battery (laptop)" },
-    device_bat:  { cap: "", style: "ring", color: "#81C784", name: "Bluetooth / wireless device battery" },
+    battery:     { cap: "BATTERY", style: "ring", color: "#81C784", name: "Laptop battery" },
+    bat_time:    { cap: "TIME LEFT", style: "text", color: "#81C784", name: "Battery time left" },
+    bat_power:   { cap: "WATTS", style: "graph", color: "#FFB74D", name: "Battery watts" },
+    bat_health:  { cap: "HEALTH", style: "ring", color: "#4DB6AC", name: "Battery health" },
+    gpu_power:   { cap: "GPU WATTS", style: "graph", color: "#FFB74D", name: "GPU watts" },
+    cpu_freq:    { cap: "CPU SPEED", style: "graph", color: "#7986CB", name: "CPU speed" },
+    fan:         { cap: "FAN", style: "graph", color: "#80DEEA", name: "Fan speed" },
+    wifi:        { cap: "WI-FI", style: "bar", color: "#4FC3F7", name: "Wi-Fi signal" },
+    device_bat:  { cap: "", style: "ring", color: "#81C784", name: "Wireless device battery" },
     clock:       { cap: "", style: "text", color: "#FFFFFF", name: "Clock / date" },
     custom:      { cap: "CUSTOM", style: "text", color: "#FFFFFF", name: "Custom command" },
 };
@@ -76,7 +83,8 @@ const UP_LEVELS = { 3: [20, "Low"], 4: [5, "Crit"], 6: [55, "OK"], 7: [80, "High
 const SHORT = {
     claude_week: "CL", weather: "WX", uptime: "UPT", cpu: "CPU", cpu_temp: "CPU°",
     load: "LOAD", ram: "RAM", swap: "SWAP", gpu: "GPU", gpu_temp: "GPU°", vram: "VRAM", disk: "DISK",
-    disk_io: "I/O", net_down: "DN", net_up: "UP", battery: "BAT", clock: "", custom: "CMD",
+    disk_io: "I/O", net_down: "DN", net_up: "UP", battery: "BAT",
+    bat_time: "LEFT", bat_power: "WATT", bat_health: "HLTH", gpu_power: "GPU W", cpu_freq: "GHZ", fan: "FAN", wifi: "WIFI", clock: "", custom: "CMD",
 };
 const UP_SHORT = { 5: "MS", 6: "KB", 8: "PH", 10: "TAB", 11: "PC", 12: "PAD", 13: "PEN", 14: "TP",
     17: "HS", 18: "SPK", 19: "HP", 22: "RC", 23: "PRN", 26: "WR" };
@@ -696,11 +704,12 @@ function fmtRate(n, units) {
     return fmtBytes(n, true) + (units ? "/s" : "");
 }
 
-function findHwmon(names) {
+// First sensor file (for example temp1_input) of a hwmon chip; names = [] takes any chip.
+function findHwmon(names, file) {
     for (let h of listDir("/sys/class/hwmon")) {
         let base = "/sys/class/hwmon/" + h;
         let name = (readText(base + "/name") || "").trim();
-        if (names.indexOf(name) >= 0 && readText(base + "/temp1_input") !== null) return base + "/temp1_input";
+        if ((!names.length || names.indexOf(name) >= 0) && readText(base + "/" + file) !== null) return base + "/" + file;
     }
     return null;
 }
@@ -1201,8 +1210,16 @@ class PcPulse extends Applet.Applet {
             this._now = GLib.get_monotonic_time() / 1e6;
             this._ticks = (this._ticks || 0) + 1;
             this._cache = {};
+            if (!this._checked && this._ticks < 6) {   // start the reads _firstRun needs
+                listDir(HOME + "/.claude");
+                this._claude();
+                this._power();
+                this._pollNvidia();
+            }
             let ws = this._widgets();
-            if (ws.some((w) => ["gpu", "gpu_temp", "vram"].indexOf(w.type) >= 0)) this._pollNvidia();
+            if (ws.some((w) => ["gpu", "gpu_temp", "gpu_power", "vram"].indexOf(w.type) >= 0)) this._pollNvidia();
+
+            if (!this._checked && this._ticks >= 6) this._firstRun();
 
             for (let seg of this.segs) {
                 let d = this._read(seg.w) || { text: "n/a", pct: null, frac: null };
@@ -1235,6 +1252,25 @@ class PcPulse extends Applet.Applet {
         } catch (e) {
             global.logError("pc-pulse tick: " + e + "\n" + e.stack);
         }
+    }
+
+    // Once on a new computer, a few seconds in (sensor reads have landed by then): start with
+    // the widgets this machine can fill. Only touches the untouched default list.
+    _firstRun() {
+        this._checked = true;
+        if (this.settings.getValue("first_run_done")) return;
+        this.settings.setValue("first_run_done", true);
+        let same = (a, b) => a.length === b.length && a.every((w, i) => ["type", "enabled", "arg", "style"].every((k) => w[k] === b[i][k]));
+        if (!same(this.widgets || [], this.settings.getDefaultValue("widgets") || [])) return;
+        let has = {
+            claude_week: listDir(HOME + "/.claude").length > 0 || !!this._claude(),
+            gpu: !!this._gpuDev() || !!this.nvidia,
+        };
+        has.battery = has.bat_time = has.bat_power = !!this._power();
+        let list = this.widgets.map((w) => w.type in has ? Object.assign({}, w, { enabled: has[w.type] }) : Object.assign({}, w));
+        this.settings.setValue("widgets", list);
+        this.widgets = list;
+        this._queueRebuild();
     }
 
     _rate(name, value) {
@@ -1287,13 +1323,68 @@ class PcPulse extends Applet.Applet {
         if (this._nvidiaAt && this._now - this._nvidiaAt < 2) return;
         this._nvidiaBusy = true;
         this._nvidiaAt = this._now;
-        let ok = this._spawn(["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
+        let ok = this._spawn(["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw", "--format=csv,noheader,nounits"],
             (out) => {
                 this._nvidiaBusy = false;
                 let p = (out || "").split("\n")[0].split(",").map((x) => parseFloat(x));
-                if (p.length >= 4 && !isNaN(p[0])) this.nvidia = { util: p[0], temp: p[1], used: p[2] * 1048576, total: p[3] * 1048576 };
+                if (p.length >= 4 && !isNaN(p[0])) this.nvidia = { util: p[0], temp: p[1], used: p[2] * 1048576, total: p[3] * 1048576, power: p[4] };
             });
         if (!ok) { this._nvidiaBusy = false; this._nvidiaMissing = true; }
+    }
+
+    // Batteries of this computer itself (a wireless mouse also shows up here, with scope "Device").
+    _laptopBatteries() {
+        let base = "/sys/class/power_supply/";
+        return listDir("/sys/class/power_supply").filter((n) => (readText(base + n + "/type") || "").trim() === "Battery" &&
+            (readText(base + n + "/scope") || "").trim() !== "Device");
+    }
+
+    // Charge, watts, time left and health over all laptop batteries together, or null.
+    _power() {
+        if (this._cache.power !== undefined) return this._cache.power;
+        let now = 0, full = 0, design = 0, watts = 0, cycles = 0, found = 0, states = [], hasW = false;
+        for (let n of this._laptopBatteries()) {
+            let num = (f) => { let t = readText("/sys/class/power_supply/" + n + "/" + f); let v = t === null ? NaN : Number(t); return isNaN(v) ? null : v; };
+            let volt = num("voltage_now");
+            let vd = num("voltage_min_design") || volt;
+            // energy_* is in microwatt hours; charge_* is in microamp hours, times volts
+            let wh = (what) => { let e = num("energy_" + what), c = num("charge_" + what);
+                return e !== null ? e / 1e6 : c !== null && vd ? c * vd / 1e12 : null; };
+            let e = wh("now"), f = wh("full");
+            if (f === null) continue;
+            found++;
+            full += f;
+            now += e !== null ? e : f * (num("capacity") || 0) / 100;
+            design += wh("full_design") || f;
+            cycles = Math.max(cycles, num("cycle_count") || 0);
+            let p = num("power_now"), c = num("current_now");
+            let w = p !== null ? Math.abs(p) / 1e6 : c !== null && volt !== null ? Math.abs(c) * volt / 1e12 : null;
+            if (w !== null) { watts += w; hasW = true; }
+            states.push((readText("/sys/class/power_supply/" + n + "/status") || "").trim());
+        }
+        if (!found) return (this._cache.power = null);
+        let state = states.indexOf("Discharging") >= 0 ? "Discharging" : states.indexOf("Charging") >= 0 ? "Charging" : states[0];
+        // The time uses a slow average of the watts, so it does not jump with every reading.
+        let A = this.st.power;
+        if (!A || A.state !== state) A = this.st.power = { state: state, avg: 0, n: 0 };
+        if (hasW && watts > 0.05 && this._now !== A.at) {
+            A.n = Math.min(60, A.n + 1);
+            A.avg += (watts - A.avg) / A.n;
+            A.at = this._now;
+        }
+        let secs = null;
+        if (A.avg > 0.05 && state === "Discharging") secs = now / A.avg * 3600;
+        else if (A.avg > 0.05 && state === "Charging") secs = Math.max(0, full - now) / A.avg * 3600;
+        if (secs !== null && secs > 7 * 86400) secs = null;
+        return (this._cache.power = { state: state, watts: hasW ? watts : null, secs: secs, now: now, full: full, design: design,
+            health: design ? Math.min(100, Math.round(100 * full / design)) : null, cycles: cycles, charge: full ? now / full : null });
+    }
+
+    _powerText(b) {
+        let bits = [];
+        if (b.secs !== null) bits.push(fmtDuration(b.secs) + (b.state === "Charging" ? " until full" : " left"));
+        if (b.watts !== null && b.watts > 0.05) bits.push(b.watts.toFixed(1) + " W " + (b.state === "Charging" ? "going in" : "in use"));
+        return bits.join(", ");
     }
 
     _claude() {
@@ -1332,6 +1423,15 @@ class PcPulse extends Applet.Applet {
         return true;
     }
 
+    // GET a page with curl, or wget where curl is not installed. cb(body, error)
+    _get(url, cb) {
+        let wget = () => this._spawn(["wget", "-q", "-O", "-", "-T", "15", "-t", "1", url], (out, err) => cb(out, err));
+        if (this._noCurl) { wget(); return; }
+        let started = false;   // a program that is missing calls back at once, before this turns true
+        started = this._spawn(["curl", "-s", "-m", "15", url], (out, err) => { if (started) cb(out, err); });
+        if (!started) { this._noCurl = true; wget(); }
+    }
+
     _shell(cmd, cb) {
         this._spawn(["sh", "-c", cmd], cb || (() => {}));
     }
@@ -1351,19 +1451,20 @@ class PcPulse extends Applet.Applet {
     }
 
     _weatherFor(loc) {
-        let c = this.weather[loc] || (this.weather[loc] = { data: null, at: 0, busy: false, err: null });
+        let ck = loc + "|" + this.weather_units;   // a unit change is a new reading
+        let c = this.weather[ck] || (this.weather[ck] = { data: null, at: 0, busy: false, err: null });
         let every = Math.max(5, this.weather_every) * 60;
-        let retry = c.err ? 120 : every;
+        let retry = c.err ? 30 : every;
         if (!c.busy && (c.at === 0 || this._now - c.at >= retry)) {
             let m = loc.match(/^\s*(-?\d+(\.\d+)?)\s*,\s*(-?\d+(\.\d+)?)\s*$/);
-            if (!m) { c.err = "Option must be latitude,longitude"; return c; }
+            if (!m) { c.err = _("Location not understood. Click to pick your city.") ; c.bad = true; return c; }
             c.busy = true;
             c.at = this._now;
             let unit = this.weather_units === "fahrenheit" ? "&temperature_unit=fahrenheit&wind_speed_unit=mph" : "";
             let url = "https://api.open-meteo.com/v1/forecast?latitude=" + m[1] + "&longitude=" + m[3] +
                 "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,is_day" +
                 "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1" + unit;
-            this._spawn(["curl", "-s", "-m", "15", url], (out) => {
+            this._get(url, (out) => {
                 c.busy = false;
                 try {
                     let j = JSON.parse(out);
@@ -1372,7 +1473,7 @@ class PcPulse extends Applet.Applet {
                     c.err = null;
                     c.got = Date.now() / 1000;
                 } catch (e) {
-                    c.err = "Weather fetch failed: " + e.message;
+                    c.err = _("No answer from the weather service, trying again soon");
                 }
             });
         }
@@ -1482,7 +1583,7 @@ class PcPulse extends Applet.Applet {
             this.gpuHist.push(Math.max(0, Math.min(100, raw)));
             while (this.gpuHist.length > Math.max(1, this.smooth_samples)) this.gpuHist.shift();
             let p = Math.round(this.gpuHist.reduce((a, b) => a + b, 0) / this.gpuHist.length);
-            return this._pctData(p, pc(p), "GPU " + pc(p) + " (mean of " + this.gpuHist.length + " readings, last " + raw + "%)");
+            return this._pctData(p, pc(p), "GPU " + pc(p) + " busy");
         }
         case "vram": {
             let dev = this._gpuDev();
@@ -1502,7 +1603,7 @@ class PcPulse extends Applet.Applet {
             let names = w.arg && w.arg.trim() ? [w.arg.trim()]
                 : (w.type === "cpu_temp" ? ["k10temp", "coretemp", "zenpower", "cpu_thermal", "acpitz"] : ["amdgpu", "nouveau", "radeon", "i915", "xe"]);
             let ck = "hw|" + names.join(",");
-            if (!this.st[ck]) this.st[ck] = findHwmon(names);   // retried until the async reads land
+            if (!this.st[ck]) this.st[ck] = findHwmon(names, "temp1_input");   // retried until the async reads land
             let t = null;
             if (this.st[ck]) t = Number(readText(this.st[ck])) / 1000;
             else if (w.type === "gpu_temp" && this.nvidia) t = this.nvidia.temp;
@@ -1566,7 +1667,7 @@ class PcPulse extends Applet.Applet {
         case "battery": {
             let name = (w.arg && w.arg.trim()) || null;
             if (!name) {
-                let all = listDir("/sys/class/power_supply").filter((n) => (readText("/sys/class/power_supply/" + n + "/type") || "").trim() === "Battery");
+                let all = this._laptopBatteries();
                 name = all.find((n) => /^BAT/.test(n)) || all[0];
             }
             if (!name) return { pct: null, frac: null, text: "n/a", detail: "No battery found" };
@@ -1580,7 +1681,73 @@ class PcPulse extends Applet.Applet {
             let alert = p <= 10 ? this.hot_at : (p <= 20 ? this.warn_at : 0);
             return { pct: alert, frac: p / 100, graph: p, scale100: true,
                 text: (cap === null ? "~" : "") + p + (U ? "%" : "") + (status === "Charging" ? "+" : ""),
-                detail: model + ": " + p + "% " + (cap === null ? "(level only) " : "") + status.toLowerCase() };
+                detail: model + ": " + p + "% " + (cap === null ? "(level only) " : "") + status.toLowerCase() +
+                    (this._power() && this._powerText(this._power()) ? ", " + this._powerText(this._power()) : "") };
+        }
+        case "bat_time": {
+            let b = this._power();
+            if (!b) return { pct: null, frac: null, text: "n/a", detail: "No battery found" };
+            let cap = w.label && w.label.trim() ? null : b.state === "Charging" ? (this.compact ? "FULL" : "UNTIL FULL") : TYPES.bat_time.cap;
+            if (cap && this.compact && b.state !== "Charging") cap = SHORT.bat_time;
+            if (b.secs === null) {
+                let plugged = b.state !== "Discharging";
+                return { pct: null, frac: b.charge, cap: cap, text: plugged && b.state !== "Charging" ? "AC" : "...",
+                    detail: plugged && b.state !== "Charging" ? "Plugged in, not charging (" + b.state.toLowerCase() + ")" : "Working out the time left" };
+            }
+            let mins = b.secs / 60;
+            return { pct: b.state === "Charging" ? null : mins <= 10 ? this.hot_at : mins <= 30 ? this.warn_at : null, frac: b.charge, cap: cap,
+                text: this.compact ? fmtDuration(b.secs).replace(" ", "") : fmtDuration(b.secs),
+                detail: (b.state === "Charging" ? "Full in about " : "Battery lasts about ") + fmtDuration(b.secs) + " at this rate" };
+        }
+        case "bat_power": {
+            let b = this._power();
+            if (!b || b.watts === null) return { pct: null, frac: null, text: "n/a", detail: b ? "This battery does not report watts" : "No battery found" };
+            return { pct: null, frac: null, graph: b.watts, text: (b.state === "Charging" ? "+" : "") + b.watts.toFixed(b.watts < 100 ? 1 : 0) + (U ? "W" : ""),
+                detail: "Battery " + b.watts.toFixed(1) + " W " + (b.state === "Charging" ? "going in" : "in use") +
+                    ", " + b.now.toFixed(1) + " of " + b.full.toFixed(1) + " Wh stored" };
+        }
+        case "bat_health": {
+            let b = this._power();
+            if (!b || b.health === null) return { pct: null, frac: null, text: "n/a", detail: "No battery found" };
+            return { pct: b.health < 50 ? this.warn_at : null, frac: b.health / 100, graph: b.health, scale100: true, text: pc(b.health),
+                detail: "Battery health " + b.health + "%: holds " + b.full.toFixed(1) + " Wh, " + b.design.toFixed(1) + " Wh when new" +
+                    (b.cycles ? ", " + b.cycles + " charge cycles" : "") };
+        }
+        case "gpu_power": {
+            let chips = ["amdgpu", "nouveau", "radeon", "i915", "xe"];
+            if (!this.st.gpuW) this.st.gpuW = findHwmon(chips, "power1_average") || findHwmon(chips, "power1_input");
+            let v = this.st.gpuW ? Number(readText(this.st.gpuW)) / 1e6 : this.nvidia ? this.nvidia.power : NaN;
+            if (v === undefined || isNaN(v)) return { pct: null, frac: null, text: "n/a", detail: "This graphics card does not report its power" };
+            return { pct: null, frac: null, graph: v, text: Math.round(v) + (U ? "W" : ""), detail: "GPU " + v.toFixed(1) + " W" };
+        }
+        case "cpu_freq": {
+            let F = this.st.freq || (this.st.freq = { at: 0, avg: null, max: null });
+            if (this._now - F.at >= 2) {
+                let mhz = (readText("/proc/cpuinfo") || "").match(/^cpu MHz\s*:\s*[\d.]+/gm);
+                if (mhz) {
+                    let v = mhz.map((l) => parseFloat(l.split(":")[1]));
+                    this.st.freq = F = { at: this._now, avg: v.reduce((a, b) => a + b, 0) / v.length / 1000, max: Math.max(...v) / 1000 };
+                }
+            }
+            if (F.avg === null) return { pct: null, frac: null, text: "n/a", detail: "No CPU speed reading" };
+            return { pct: null, frac: null, graph: F.avg, text: F.avg.toFixed(1) + (U && !this.compact ? "GHz" : ""),
+                detail: "CPU speed " + F.avg.toFixed(2) + " GHz average, fastest core " + F.max.toFixed(2) + " GHz" };
+        }
+        case "fan": {
+            let ck = "fan|" + (w.arg || "").trim();
+            if (!this.st[ck]) this.st[ck] = findHwmon(w.arg && w.arg.trim() ? [w.arg.trim()] : [], "fan1_input");
+            let v = this.st[ck] ? parseInt(readText(this.st[ck]), 10) : NaN;
+            if (isNaN(v)) return { pct: null, frac: null, text: "n/a", detail: "No fan sensor found" };
+            return { pct: null, frac: null, graph: v, text: String(v), detail: "Fan " + v + " turns per minute" };
+        }
+        case "wifi": {
+            let line = (readText("/proc/net/wireless") || "").split("\n").slice(2).find((l) => l.indexOf(":") > 0);
+            if (!line) return { pct: null, frac: null, text: "off", detail: "Wi-Fi is not connected" };
+            let f = line.split(":")[1].trim().split(/\s+/).map(parseFloat);
+            let p = Math.max(0, Math.min(100, Math.round(100 * f[1] / 70)));
+            // Low is bad here, as with batteries.
+            return { pct: p <= 15 ? this.hot_at : p <= 30 ? this.warn_at : null, frac: p / 100, graph: p, scale100: true, text: pc(p),
+                detail: "Wi-Fi signal " + p + "% (" + Math.round(f[2]) + " dBm) on " + line.split(":")[0].trim() };
         }
         case "device_bat": {
             let devs = this._upDevices();
@@ -1616,7 +1783,7 @@ class PcPulse extends Applet.Applet {
         }
         case "custom": {
             let cmd = (w.arg || "").trim();
-            if (!cmd) return { pct: null, frac: null, text: "set cmd", detail: "Put a shell command in the Option column" };
+            if (!cmd) return { pct: null, frac: null, text: "set up", setup: true, detail: _("Click to type a command") };
             let out = this._customOutput(cmd);
             if (out === null) return { pct: null, frac: null, text: "…", detail: cmd };
             let num = /^-?\d+(\.\d+)?%?$/.test(out) ? parseFloat(out) : null;
@@ -1626,9 +1793,9 @@ class PcPulse extends Applet.Applet {
         }
         case "weather": {
             let loc = (w.arg || "").trim();
-            if (!loc) return { pct: null, frac: null, text: "set loc", icon: "cloud", detail: "Put latitude,longitude in the Option column (for example 51.51,-0.13)" };
+            if (!loc) return { pct: null, frac: null, text: _("Set city"), setup: true, icon: "partly", detail: _("Weather: click to choose your city") };
             let c = this._weatherFor(loc);
-            if (!c.data) return { pct: null, frac: null, text: c.err ? "n/a" : "…", icon: "cloud", detail: c.err || "Fetching weather" };
+            if (!c.data) return { pct: null, frac: null, text: c.err ? "n/a" : "…", setup: !!c.bad, icon: "cloud", detail: c.err || "Fetching weather" };
             let cur = c.data.current, day = c.data.daily || {};
             let u = (c.data.current_units || {}).temperature_2m || "°";
             let wmo = WMO[cur.weather_code] || ["Code " + cur.weather_code, "cloud"];
@@ -1642,7 +1809,7 @@ class PcPulse extends Applet.Applet {
             if (w.label && w.label.trim()) capTxt = null;
             return { pct: null, frac: null, icon: wmo[1], isDay: cur.is_day !== 0, cap: capTxt,
                 text: t + (U && !this.compact ? u.replace(/\s/g, "") : "°"),
-                detail: wmo[0] + ", " + cur.temperature_2m + " " + u + " (feels " + cur.apparent_temperature + ")" +
+                detail: (w.place ? w.place.split(",")[0] + ": " : "") + wmo[0] + ", " + cur.temperature_2m + " " + u + " (feels " + cur.apparent_temperature + ")" +
                     (hi !== null ? ", today " + lo + " to " + hi : "") + (rain !== null ? ", rain " + rain + "%" : "") +
                     ", humidity " + cur.relative_humidity_2m + "%, wind " + Math.round(cur.wind_speed_10m) + " " + ((c.data.current_units || {}).wind_speed_10m || "") +
                     (c.err ? " (last update failed)" : "") };
@@ -1651,7 +1818,7 @@ class PcPulse extends Applet.Applet {
             let c = this._claude();
             let win = c && c.rl ? c.rl.seven_day : null;
             if (!win || win.used_percentage === undefined)
-                return { pct: null, frac: null, text: "--", detail: "No Claude limit data yet. It appears after a Claude Code reply, written by the status line script." };
+                return { pct: null, frac: null, text: "--", setup: true, detail: _("Claude: no reading yet. Click to connect Claude Code.") };
             let nowS = Date.now() / 1000;
             let rolled = win.resets_at && win.resets_at < nowS;
             let age = c.saved ? nowS - c.saved : null;
@@ -1675,15 +1842,15 @@ class PcPulse extends Applet.Applet {
     _updateTooltip() {
         let lines = this.segs.map((s) => s.data && s.data.detail ? s.data.detail : null).filter(Boolean);
         let what = { menu: "menu", stats: "Claude stats page", sysmon: "system monitor", settings: "settings", custom: "custom command" }[this.left_click] || "menu";
-        lines.push(_("Click: %s. Right click > Configure to customise.").format(_(what)));
+        lines.push(_("Click: %s. Right click for settings.").format(_(what)));
         this.set_applet_tooltip(lines.join("\n"));
     }
 
     // ---- menu ----------------------------------------------------------------
 
     _addContextItems() {
-        let item = new PopupMenu.PopupIconMenuItem(_("Customise widgets…"), "preferences-system", St.IconType.SYMBOLIC);
-        item.connect("activate", () => this.configureApplet(0));
+        let item = new PopupMenu.PopupIconMenuItem(_("Weather location"), "mark-location", St.IconType.SYMBOLIC);
+        item.connect("activate", () => this._editWeather());
         this._applet_context_menu.addMenuItem(item);
     }
 
@@ -1696,7 +1863,8 @@ class PcPulse extends Applet.Applet {
 
         if (this.menu_details) {
             for (let seg of this.segs) {
-                let row = new PopupMenu.PopupMenuItem(TYPES[seg.w.type].name, { reactive: false });
+                let row = new PopupMenu.PopupMenuItem(TYPES[seg.w.type].name);
+                row.connect("activate", () => this._edit(seg.listIndex));
                 let val = new St.Label({ text: "" });
                 row.addActor(val, { align: St.Align.END });
                 this.menu.addMenuItem(row);
@@ -1707,12 +1875,12 @@ class PcPulse extends Applet.Applet {
 
         if (this.menu_toggles) {
             this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-            let sub = new PopupMenu.PopupSubMenuMenuItem("Show or hide widgets");
+            let sub = new PopupMenu.PopupSubMenuMenuItem(_("Show or hide widgets"));
             this.menu.addMenuItem(sub);
             (this.widgets || []).forEach((w, i) => {
                 if (!w || !TYPES[w.type]) return;
                 let label = TYPES[w.type].name + (w.label ? " (" + w.label + ")" : "") +
-                    (w.arg && ["custom", "weather"].indexOf(w.type) < 0 ? " · " + w.arg : "");
+                    (w.type === "weather" ? (w.place ? ": " + w.place.split(",")[0] : "") : w.arg && w.type !== "custom" ? ": " + w.arg : "");
                 let sw = new PopupMenu.PopupSwitchMenuItem(label, !!w.enabled);
                 sw.connect("toggled", (item, state) => this._setEnabled(i, state));
                 sub.menu.addMenuItem(sw);
@@ -1725,8 +1893,9 @@ class PcPulse extends Applet.Applet {
             it.connect("activate", fn);
             this.menu.addMenuItem(it);
         };
-        add(_("Edit, add and reorder widgets…"), "list-add", () => this.configureApplet(0));
-        add(_("Glass, colours and text…"), "preferences-desktop-theme", () => this.configureApplet(1));
+        add(_("Add or change widgets"), "list-add", () => this.configureApplet(0));
+        add(_("Weather location"), "mark-location", () => this._editWeather());
+        add(_("Colours, size and text"), "preferences-desktop-theme", () => this.configureApplet(1));
         if (this.stats_cmd && this.stats_cmd.trim())
             add(_("Claude stats page"), "x-office-spreadsheet", () => this._run("stats"));
         add(_("System monitor"), "utilities-system-monitor", () => this._run("sysmon"));
@@ -1775,8 +1944,35 @@ class PcPulse extends Applet.Applet {
         return null;
     }
 
+    // Open the settings with one widget (index in the widgets list) unfolded.
+    _edit(index) {
+        // Time stamped: always a new value, and the window ignores an old request.
+        this.settings.setValue("edit_widget", index + "@" + Math.floor(Date.now() / 1000));
+        this.configureApplet(0);
+    }
+
+    // Open the weather location search, putting the weather widget on the panel first if needed.
+    _editWeather() {
+        let list = (this.widgets || []).map((w) => Object.assign({}, w));
+        let i = list.findIndex((w) => w.type === "weather" && w.enabled);
+        if (i < 0) i = list.findIndex((w) => w.type === "weather");
+        if (i < 0) i = list.push({ enabled: false, type: "weather", style: "auto", label: "", color: TYPES.weather.color, arg: "", place: "" }) - 1;
+        if (!list[i].enabled) {
+            list[i].enabled = true;
+            this.settings.setValue("widgets", list);
+            this.widgets = list;
+            this._queueRebuild();
+        }
+        this._edit(i);
+    }
+
     on_applet_clicked(event) {
         let seg = this._segAt(event);
+        if (seg && seg.data && seg.data.setup) {
+            if (this.menu.isOpen) this.menu.close();
+            this._edit(seg.listIndex);
+            return;
+        }
         let ramCmd = (this.ram_click_cmd || "").trim();
         if (seg && seg.w.type === "ram" && ramCmd) {
             if (this.menu.isOpen) this.menu.close();
