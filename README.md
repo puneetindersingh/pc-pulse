@@ -6,17 +6,19 @@ A glass strip for the Cinnamon panel that puts your Claude Code usage limit next
 
 ## Install
 
-**From Cinnamon Spices** (once listed): System Settings > Applets > Download, search for PC Pulse.
-
-**From this repo:**
+Paste this one line into a terminal on Linux Mint (Cinnamon):
 
 ```sh
-git clone https://github.com/puneetindersingh/pc-pulse.git
-cd pc-pulse
-sh install.sh
+d=$(mktemp -d) && wget -qO- https://github.com/puneetindersingh/pc-pulse/archive/refs/heads/main.tar.gz | tar xz -C "$d" --strip-components=1 && sh "$d/install.sh"
 ```
 
 Then right click the panel > Applets > PC Pulse > +.
+
+No sudo needed: it installs for your user only. Run the same line again to update; your settings are kept.
+
+To remove it, take it off the panel, then delete `~/.local/share/cinnamon/applets/pc-pulse@puneet`.
+
+**From Cinnamon Spices** (once listed): System Settings > Applets > Download, search for PC Pulse.
 
 The repo uses the Cinnamon Spices layout: the applet itself lives in `pc-pulse@puneet/files/pc-pulse@puneet/`. `tools/make_schema.py` generates `settings-schema.json`.
 
