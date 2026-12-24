@@ -13,6 +13,7 @@ import os
 import re
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -238,6 +239,73 @@ def ago(t):
     return _("%d days ago") % round(s / 86400)
 
 
+def load_updater():
+    """updater.py is there only when PC Pulse was installed from GitHub."""
+    path = os.path.join(HERE, "updater.py")
+    if not os.path.exists(path):
+        return None
+    spec = importlib.util.spec_from_file_location("pcpulse_updater", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class UpdateBar(Gtk.Box):
+    """Version, and a button that checks first and then installs."""
+
+    def __init__(self, updater):
+        super().__init__(spacing=12)
+        self.updater = updater
+        self.step = self.check
+        self.text = label(_("Version %s") % updater.installed(), dim=True, wrap=True)
+        self.button = Gtk.Button(label=_("Check for updates"), valign=Gtk.Align.CENTER)
+        self.button.connect("clicked", lambda *_a: self.step())
+        self.pack_start(self.text, True, True, 0)
+        self.pack_end(self.button, False, False, 0)
+
+    def run(self, fn, message, done):
+        """fn runs in the background; done(result) in the window."""
+        self.button.set_sensitive(False)
+        self.text.set_text(message)
+
+        def work():
+            try:
+                result, err = fn(), None
+            except urllib.error.URLError:
+                result, err = None, _("Could not reach GitHub. Check your internet connection and try again.")
+            except Exception as e:      # whatever went wrong belongs on screen, not in a log
+                result, err = None, _("The update did not work: %s") % e
+
+            def finish():
+                self.button.set_sensitive(True)
+                if err is None:
+                    done(result)
+                else:
+                    self.text.set_text(err)
+                return False
+            GLib.idle_add(finish)
+        threading.Thread(target=work, daemon=True).start()
+
+    def check(self):
+        self.run(self.updater.check, _("Checking..."), self.checked)
+
+    def checked(self, latest):
+        if not latest:
+            self.text.set_text(_("Version %s is the latest.") % self.updater.installed())
+            return
+        self.text.set_text(_("Version %s is ready. You have %s, and your settings are kept.") % (latest, self.updater.installed()))
+        self.button.set_label(_("Update now"))
+        self.button.get_style_context().add_class("suggested-action")
+        self.step = self.install
+
+    def install(self):
+        self.run(self.updater.install, _("Updating..."), self.updated)
+
+    def updated(self, version):
+        self.text.set_text(_("Updated to %s. Close this window and open it again to see what is new.") % version)
+        self.button.hide()
+
+
 # ---- the page ------------------------------------------------------------------
 
 class WidgetsPage(SettingsPage):
@@ -254,6 +322,9 @@ class WidgetsPage(SettingsPage):
 
         self.pack_start(label(_("Click a widget to change it. Changes show on the panel straight away."), dim=True, wrap=True),
                         False, False, 0)
+        updater = load_updater()
+        if updater:
+            self.pack_start(UpdateBar(updater), False, False, 0)
         self.shown = self.section(_("On your panel, left to right"))
         self.more = self.section(_("Add a widget"))
 

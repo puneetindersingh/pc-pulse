@@ -7,6 +7,7 @@ SRC="$(cd "$(dirname "$0")" && pwd)/$UUID/files/$UUID"
 DEST="$HOME/.local/share/cinnamon/applets/$UUID"
 mkdir -p "$DEST"
 cp -r "$SRC"/. "$DEST"/
+cp "$(dirname "$0")/tools/updater.py" "$DEST"/      # the Check for updates button
 echo "Installed to $DEST"
 
 BY_HAND="To add it: right click the panel > Applets > PC Pulse > +"

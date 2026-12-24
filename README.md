@@ -14,7 +14,7 @@ d=$(mktemp -d) && wget -qO- https://github.com/puneetindersingh/pc-pulse/archive
 
 It puts itself on the panel. Click **Set city** on it to choose your weather location.
 
-No sudo needed: it installs for your user only. Run the same line again to update; your settings are kept.
+No sudo needed: it installs for your user only. To update later, click the strip > **Add or change widgets** > **Check for updates**, or run the same line again. Your settings are kept.
 
 To remove it, take it off the panel, then delete `~/.local/share/cinnamon/applets/pc-pulse@puneet`.
 
@@ -118,7 +118,7 @@ Turn it off under Advanced > Wireless device batteries if you do not need it.
 
 ## Privacy
 
-Nothing leaves your computer except requests to [Open-Meteo](https://open-meteo.com/) (no key, no account): the city you type in the location search, and the weather for the place you picked while the widget is on. The suggested city comes from your time zone setting, without going online. Custom commands run exactly what you type.
+Nothing leaves your computer except requests to [Open-Meteo](https://open-meteo.com/) (no key, no account): the city you type in the location search, and the weather for the place you picked while the widget is on. The suggested city comes from your time zone setting, without going online. **Check for updates** contacts GitHub, only when you press it. Custom commands run exactly what you type.
 
 ## Licence
 
